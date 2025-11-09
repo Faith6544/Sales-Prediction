@@ -1,0 +1,267 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler, LabelEncoder
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+import warnings
+warnings.filterwarnings('ignore')
+
+# Load the dataset
+df = pd.read_csv('Advertising.csv')
+
+print("Dataset Overview:")
+print(df.head())
+print("\nDataset Info:")
+print(df.info())
+print("\nDataset Shape:", df.shape)
+print("\nColumn Names:")
+print(df.columns.tolist())
+print("\nMissing Values:")
+print(df.isnull().sum())
+print("\nBasic Statistics:")
+print(df.describe())
+
+# STEP 1: DATA CLEANING
+
+print("\n" + "="*50)
+print("STEP 1: DATA CLEANING")
+print("="*50)
+
+# Handle missing values
+# Option 1: Fill numerical columns with median
+numerical_cols = df.select_dtypes(include=[np.number]).columns
+for col in numerical_cols:
+    if df[col].isnull().sum() > 0:
+        df[col].fillna(df[col].median(), inplace=True)
+
+# Option 2: Fill categorical columns with mode
+categorical_cols = df.select_dtypes(include=['object']).columns
+for col in categorical_cols:
+    if df[col].isnull().sum() > 0:
+        df[col].fillna(df[col].mode()[0], inplace=True)
+
+# Remove duplicates
+df.drop_duplicates(inplace=True)
+
+print(f"Dataset shape after cleaning: {df.shape}")
+
+# STEP 2: DATA TRANSFORMATION & FEATURE SELECTION
+
+print("\n" + "="*50)
+print("STEP 2: TRANSFORMATION & FEATURE SELECTION")
+print("="*50)
+
+# Encode categorical variables (e.g., target_segment, platform)
+label_encoders = {}
+encoded_cols = []
+for col in categorical_cols:
+    if col in df.columns and col != target_column:
+        le = LabelEncoder()
+        df[col + '_encoded'] = le.fit_transform(df[col])
+        label_encoders[col] = le
+        encoded_cols.append(col + '_encoded')
+        print(f"Encoded {col}: {df[col].unique()[:5]} -> {df[col + '_encoded'].unique()[:5]}")
+
+# Update feature columns to include encoded versions
+feature_columns = [col for col in df.columns if col != target_column and col not in categorical_cols and col not in ['Unnamed: 0', 'index', 'id', 'ID']]
+feature_columns.extend(encoded_cols)
+
+X = df[feature_columns]
+y = df[target_column]
+
+print(f"\nFinal features selected: {feature_columns}")
+print(f"Target variable: {target_column}")
+
+# Feature correlation analysis
+print("\nFeature Correlation with Sales:")
+correlation = df[feature_columns + [target_column]].corr()[target_column].sort_values(ascending=False)
+print(correlation)
+
+# STEP 3: TRAIN-TEST SPLIT
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# Feature scaling
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+print(f"\nTraining set size: {X_train.shape[0]}")
+print(f"Testing set size: {X_test.shape[0]}")
+
+# STEP 4: MODEL TRAINING & PREDICTION
+
+print("\n" + "="*50)
+print("STEP 3: MODEL TRAINING & EVALUATION")
+print("="*50)
+
+# Model 1: Linear Regression
+print("\n--- Linear Regression ---")
+lr_model = LinearRegression()
+lr_model.fit(X_train_scaled, y_train)
+lr_predictions = lr_model.predict(X_test_scaled)
+
+lr_mae = mean_absolute_error(y_test, lr_predictions)
+lr_rmse = np.sqrt(mean_squared_error(y_test, lr_predictions))
+lr_r2 = r2_score(y_test, lr_predictions)
+
+print(f"MAE: {lr_mae:.2f}")
+print(f"RMSE: {lr_rmse:.2f}")
+print(f"R² Score: {lr_r2:.4f}")
+
+# Model 2: Random Forest Regressor
+print("\n--- Random Forest Regressor ---")
+rf_model = RandomForestRegressor(n_estimators=100, random_state=42, max_depth=10)
+rf_model.fit(X_train, y_train)
+rf_predictions = rf_model.predict(X_test)
+
+rf_mae = mean_absolute_error(y_test, rf_predictions)
+rf_rmse = np.sqrt(mean_squared_error(y_test, rf_predictions))
+rf_r2 = r2_score(y_test, rf_predictions)
+
+print(f"MAE: {rf_mae:.2f}")
+print(f"RMSE: {rf_rmse:.2f}")
+print(f"R² Score: {rf_r2:.4f}")
+
+# Feature importance (Random Forest)
+print("\nFeature Importance (Random Forest):")
+feature_importance = pd.DataFrame({
+    'feature': feature_columns,
+    'importance': rf_model.feature_importances_
+}).sort_values('importance', ascending=False)
+print(feature_importance)
+
+# STEP 5: ANALYZE ADVERTISING IMPACT
+
+print("\n" + "="*50)
+print("STEP 4: ADVERTISING IMPACT ANALYSIS")
+print("="*50)
+
+# Create scenarios with different advertising spends
+advertising_cols = [col for col in feature_columns if any(x in col.lower() for x in ['tv', 'radio', 'newspaper', 'advertising', 'ad', 'spend'])]
+
+if len(advertising_cols) > 0:
+    print(f"\nAnalyzing impact of: {advertising_cols}")
+    
+    for ad_col in advertising_cols[:3]:  # Analyze top 3 advertising channels
+        ad_spend_range = np.linspace(df[ad_col].min(), df[ad_col].max(), 10)
+        
+        sample_data = X_test.iloc[0:1].copy()
+        predictions_by_spend = []
+        
+        for spend in ad_spend_range:
+            sample_data[ad_col] = spend
+            sample_scaled = scaler.transform(sample_data)
+            pred = lr_model.predict(sample_scaled)[0]
+            predictions_by_spend.append(pred)
+        
+        impact_df = pd.DataFrame({
+            f'{ad_col} Spend': ad_spend_range,
+            'Predicted Sales': predictions_by_spend
+        })
+        print(f"\n{ad_col} Impact on Sales:")
+        print(impact_df)
+else:
+    print("\nNo advertising spend columns detected for impact analysis.")
+
+# STEP 6: BUSINESS INSIGHTS
+
+print("\n" + "="*50)
+print("STEP 5: ACTIONABLE BUSINESS INSIGHTS")
+print("="*50)
+
+print("\n1. MODEL PERFORMANCE:")
+print(f"   - Best performing model: {'Random Forest' if rf_r2 > lr_r2 else 'Linear Regression'}")
+print(f"   - Can explain {max(rf_r2, lr_r2)*100:.1f}% of sales variance")
+
+print("\n2. KEY FACTORS AFFECTING SALES:")
+for idx, row in feature_importance.iterrows():
+    print(f"   - {row['feature']}: {row['importance']*100:.1f}% importance")
+
+print("\n3. MARKETING STRATEGY RECOMMENDATIONS:")
+top_features = feature_importance.head(3)
+for idx, row in top_features.iterrows():
+    importance_pct = row['importance'] * 100
+    feature_name = row['feature']
+    
+    if importance_pct > 30:
+        print(f"   - HIGH PRIORITY: {feature_name} ({importance_pct:.1f}% importance)")
+        print(f"     → Recommendation: Increase investment in this channel")
+    elif importance_pct > 15:
+        print(f"   - MODERATE PRIORITY: {feature_name} ({importance_pct:.1f}% importance)")
+        print(f"     → Recommendation: Optimize spending efficiency")
+    else:
+        print(f"   - LOW PRIORITY: {feature_name} ({importance_pct:.1f}% importance)")
+        print(f"     → Recommendation: Consider reducing or reallocating budget")
+
+print("\n4. NEXT STEPS:")
+print("   - Test different advertising strategies on high-value segments")
+print("   - Monitor sales performance across platforms")
+print("   - A/B test marketing messages and creative")
+print("   - Review and adjust budget allocation quarterly")
+
+# VISUALIZATION
+
+plt.figure(figsize=(15, 10))
+
+# Plot 1: Actual vs Predicted (Random Forest)
+plt.subplot(2, 2, 1)
+plt.scatter(y_test, rf_predictions, alpha=0.5)
+plt.plot([y_test.min(), y_test.max()], [y_test.min(), y_test.max()], 'r--', lw=2)
+plt.xlabel('Actual Sales')
+plt.ylabel('Predicted Sales')
+plt.title('Random Forest: Actual vs Predicted Sales')
+
+# Plot 2: Feature Importance
+plt.subplot(2, 2, 2)
+plt.barh(feature_importance['feature'], feature_importance['importance'])
+plt.xlabel('Importance')
+plt.title('Feature Importance')
+
+# Plot 3: Advertising Channel vs Sales (if available)
+if len(advertising_cols) > 0:
+    plt.subplot(2, 2, 3)
+    main_ad_col = advertising_cols[0]
+    plt.scatter(df[main_ad_col], df[target_column], alpha=0.5)
+    plt.xlabel(main_ad_col)
+    plt.ylabel('Sales')
+    plt.title(f'{main_ad_col} vs Sales')
+else:
+    plt.subplot(2, 2, 3)
+    plt.scatter(X_train.iloc[:, 0], y_train, alpha=0.5)
+    plt.xlabel(feature_columns[0])
+    plt.ylabel('Sales')
+    plt.title(f'{feature_columns[0]} vs Sales')
+
+# Plot 4: Residuals
+plt.subplot(2, 2, 4)
+residuals = y_test - rf_predictions
+plt.scatter(rf_predictions, residuals, alpha=0.5)
+plt.axhline(y=0, color='r', linestyle='--')
+plt.xlabel('Predicted Sales')
+plt.ylabel('Residuals')
+plt.title('Residual Plot')
+
+plt.tight_layout()
+plt.savefig('sales_prediction_analysis.png', dpi=300, bbox_inches='tight')
+print("\n📊 Visualizations saved as 'sales_prediction_analysis.png'")
+
+# SAVE PREDICTIONS
+
+results_df = pd.DataFrame({
+    'Actual_Sales': y_test.values,
+    'Predicted_Sales': rf_predictions,
+    'Difference': y_test.values - rf_predictions
+})
+results_df.to_csv('sales_predictions.csv', index=False)
+print("📁 Predictions saved as 'sales_predictions.csv'")
+
+print("\n" + "="*50)
+print("ANALYSIS COMPLETE!")
+print("="*50)
